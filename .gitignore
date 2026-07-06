@@ -1,0 +1,19 @@
+*.iml
+.gradle/
+.kotlin/
+/local.properties
+.idea/
+.DS_Store
+/build/
+/captures
+.externalNativeBuild/
+.cxx/
+local.properties
+
+# Gradle build outputs per-module
+**/build/
+
+# Debug/diagnostic artifacts from development sessions
+_debug_screen.png
+_ui*.xml
+_verify*.png
