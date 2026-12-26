@@ -144,6 +144,8 @@ class DiscoveryRepositoryImpl @Inject constructor(
 
     override fun observeTouchedPhones(): Flow<String> = bleScanner.bumpedDeviceIds
 
+    override fun observeIncomingConnections(): Flow<Unit> = bleAdvertiser.connectRequests.map { }
+
     @Synchronized
     override fun startBroadcasting(
         deviceId: String,

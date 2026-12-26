@@ -39,6 +39,14 @@
     <!-- In-app updates. Android still asks before anything is installed. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Lets the Files tab list the apps that can be sent. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:name=".AirLinkApplication"
         android:allowBackup="true"

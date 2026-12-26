@@ -1,5 +1,6 @@
 package com.android.airlink.data.di
 
+import com.android.airlink.data.apps.AppInstallerImpl
 import com.android.airlink.data.repository.*
 import com.android.airlink.data.update.ReleaseClient
 import com.android.airlink.data.update.UpdateRepositoryImpl
@@ -43,6 +44,11 @@ abstract class RepositoryModule {
     abstract fun bindUpdateRepository(
         impl: UpdateRepositoryImpl
     ): UpdateRepository
+
+    @Binds
+    abstract fun bindAppInstaller(
+        impl: AppInstallerImpl
+    ): AppInstaller
 
     companion object {
         @Provides

@@ -10,7 +10,8 @@ AirLink is a production-quality Android application that enables extremely fast,
 * **Zero-Configuration Discovery:** Seamlessly find nearby devices using a combination of BLE Advertising/Scanning and Wi-Fi Direct.
 * **Instant Peer-to-Peer Transfer:** Uses high-speed direct TCP sockets over a Local Area Network or Wi-Fi Direct Group.
 * **End-to-End Encryption:** Implements Elliptic Curve Diffie-Hellman (ECDH) key exchange combined with AES-256-GCM encryption for all network traffic.
-* **Touch to Send:** Pick files, then bring the phones together. If several phones are around, AirLink finds the one you touched, and asks when it can’t tell. One line links the two phones on screen and fills up as the files travel.
+* **Touch to Send:** Pick files, then bring the phones together. If several phones are around, AirLink finds the one you touched, and asks when it can’t tell. One line links the two phones on screen and fills up as the files travel. The file slides out of one screen and into the other.
+* **Share Apps:** Send apps installed on your phone, including ones Google Play delivers in several parts. The other phone installs them after its owner agrees.
 
 ## Architecture
 The application is built using a modern **Clean Architecture** approach with a heavily modularized structure to enforce separation of concerns and lightning-fast incremental builds.

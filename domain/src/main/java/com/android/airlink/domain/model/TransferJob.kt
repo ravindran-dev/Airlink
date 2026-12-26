@@ -20,7 +20,9 @@ data class TransferJob(
     val filesDone: Int = 0,
     val elapsedMs: Long = 0L,
     /** The transfer failed because the phones lost each other. */
-    val connectionLost: Boolean = false
+    val connectionLost: Boolean = false,
+    /** A small encoded picture of the first file, if it has one. */
+    val preview: ByteArray? = null
 ) {
     /** Progress of the file at [index], from 0 to 1. */
     fun fileProgress(index: Int): Float {

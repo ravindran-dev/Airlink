@@ -73,6 +73,7 @@ import com.android.airlink.domain.format.formatSize
 import com.android.airlink.domain.model.TransferDirection
 import com.android.airlink.domain.model.TransferRecord
 import com.android.airlink.domain.model.TransferStatus
+import com.android.airlink.domain.model.isAppFile
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Date
@@ -145,7 +146,7 @@ fun HistoryTab(viewModel: HistoryViewModel) {
                             onOpenChange = { open -> if (open) swiped = record.id else if (swiped == record.id) swiped = null },
                             onDelete = { viewModel.deleteRecord(record.id) },
                             modifier = Modifier.animateItem()
-                        ) { HistoryRow(record, onOpen = { openRecord(context, record) }, onDelete = { viewModel.deleteRecord(record.id) }) }
+                        ) { HistoryRow(record, onOpen = { if (isAppFile(record.fileName)) viewModel.installApp(record) else openRecord(context, record) }, onDelete = { viewModel.deleteRecord(record.id) }) }
                     }
                 }
             }

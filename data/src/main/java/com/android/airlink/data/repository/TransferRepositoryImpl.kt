@@ -18,7 +18,10 @@ import com.android.airlink.core.sockets.protocol.FileMetadataPayload
 import com.android.airlink.core.sockets.protocol.PacketType
 import com.android.airlink.core.sockets.protocol.StartTransferPayload
 import com.android.airlink.core.storage.prefs.EncryptedPrefs
+import com.android.airlink.data.apps.InstalledApps
 import com.android.airlink.data.connection.NearbyConnectionCoordinator
+import com.android.airlink.data.transfer.MAX_PREVIEW_BYTES
+import com.android.airlink.data.transfer.Previews
 import com.android.airlink.data.transfer.TransferProgress
 import com.android.airlink.data.transfer.safeFileName
 import com.android.airlink.data.transfer.uniqueFile
@@ -29,6 +32,7 @@ import com.android.airlink.domain.model.TransferJob
 import com.android.airlink.domain.model.TransferRecord
 import com.android.airlink.domain.model.TransferStatus
 import com.android.airlink.domain.model.VisibilityMode
+import com.android.airlink.domain.model.appPackageOf
 import com.android.airlink.domain.repository.DiscoveryRepository
 import com.android.airlink.domain.repository.HistoryRepository
 import com.android.airlink.domain.repository.TransferRepository
@@ -80,7 +84,9 @@ class TransferRepositoryImpl @Inject constructor(
     private val encryptedPrefs: EncryptedPrefs,
     private val connectionCoordinator: NearbyConnectionCoordinator,
     private val historyRepository: HistoryRepository,
-    private val discoveryRepository: DiscoveryRepository
+    private val discoveryRepository: DiscoveryRepository,
+    private val apps: InstalledApps,
+    private val previews: Previews
 ) : TransferRepository {
 
     /** What happened to an incoming request while it was on screen. */
@@ -197,7 +203,8 @@ class TransferRepositoryImpl @Inject constructor(
                 fileSizes = files.map { it.fileSize },
                 totalSizeBytes = totalBytes,
                 direction = TransferDirection.RECEIVE,
-                status = TransferStatus.WAITING_FOR_ACCEPT
+                status = TransferStatus.WAITING_FOR_ACCEPT,
+                preview = decodePreview(start.previewBase64)
             )
             job = request
             activeSockets[request.id] = socket
@@ -361,6 +368,7 @@ class TransferRepositoryImpl @Inject constructor(
                 totalSizeBytes = files.sumOf { it.fileSize }
             )
             updateJob(job)
+            val preview = previews.load(fileUris.first())
 
             val myProfile = getLocalDeviceProfile()
 
@@ -402,7 +410,7 @@ class TransferRepositoryImpl @Inject constructor(
 
             channel.writeJson(
                 PacketType.START_TRANSFER,
-                StartTransferPayload(job.id, files.size, job.totalSizeBytes),
+                StartTransferPayload(job.id, files.size, job.totalSizeBytes, preview?.let(Base64Compat::encode)),
                 StartTransferPayload.serializer()
             )
             files.forEach { channel.writeJson(PacketType.FILE_METADATA, it, FileMetadataPayload.serializer()) }
@@ -635,7 +643,19 @@ class TransferRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun loadPreview(fileUri: String): ByteArray? = previews.load(fileUri)
+
+    private fun decodePreview(base64: String?): ByteArray? {
+        if (base64 == null || base64.length > MAX_PREVIEW_BYTES * 4 / 3 + 4) return null
+        return try {
+            Base64Compat.decode(base64)
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+    }
+
     private fun queryFile(uriString: String): PickedFile {
+        appPackageOf(uriString)?.let { return readFile("this app") { apps.describe(it) } }
         val uri = Uri.parse(uriString)
         var name: String? = null
         var size: Long? = null
@@ -664,9 +684,18 @@ class TransferRepositoryImpl @Inject constructor(
             fileIndex = index,
             fileName = fileName,
             fileSize = size ?: countBytes(uriString, fileName),
-            mimeType = context.contentResolver.getType(Uri.parse(uriString)) ?: "application/octet-stream",
+            mimeType = mimeTypeOf(uriString, fileName),
             sha256Base64 = "" // Sent after the file, in VERIFY
         )
+    }
+
+    private fun mimeTypeOf(uriString: String, fileName: String): String {
+        val type = when {
+            appPackageOf(uriString) == null -> context.contentResolver.getType(Uri.parse(uriString))
+            fileName.endsWith(".apk") -> "application/vnd.android.package-archive"
+            else -> null
+        }
+        return type ?: "application/octet-stream"
     }
 
     /** Some providers don't report a size. The receiver needs the exact one, so count it. */
@@ -685,7 +714,8 @@ class TransferRepositoryImpl @Inject constructor(
         }
 
     private fun openForReading(uriString: String, fileName: String) = readFile(fileName) {
-        context.contentResolver.openInputStream(Uri.parse(uriString))
+        val app = appPackageOf(uriString)
+        if (app != null) apps.open(app) else context.contentResolver.openInputStream(Uri.parse(uriString))
     } ?: throw TransferException("Couldn't open $fileName.")
 
     /** Separates "can't read the file" from connection errors, which are IOExceptions too. */

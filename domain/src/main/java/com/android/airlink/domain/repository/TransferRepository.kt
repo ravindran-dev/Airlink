@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.Flow
 interface TransferRepository {
     /** Names and sizes to show before sending. */
     suspend fun describeFiles(fileUris: List<String>): List<PickedFile>
+    /** A small encoded picture of the file, or null if it has none. */
+    suspend fun loadPreview(fileUri: String): ByteArray?
     fun sendFiles(device: Device, fileUris: List<String>): Flow<TransferJob>
     fun acceptTransfer(jobId: String)
     fun rejectTransfer(jobId: String)

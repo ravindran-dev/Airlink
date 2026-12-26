@@ -14,8 +14,12 @@ import com.android.airlink.core.sockets.protocol.FileMetadataPayload
 import com.android.airlink.core.sockets.protocol.PacketType
 import com.android.airlink.core.sockets.protocol.StartTransferPayload
 import com.android.airlink.core.storage.prefs.EncryptedPrefs
+import com.android.airlink.data.apps.InstalledApps
 import com.android.airlink.data.connection.NearbyConnectionCoordinator
+import com.android.airlink.data.transfer.MAX_PREVIEW_BYTES
+import com.android.airlink.data.transfer.Previews
 import com.android.airlink.domain.model.Device
+import com.android.airlink.domain.model.PickedFile
 import com.android.airlink.domain.model.TransferJob
 import com.android.airlink.domain.model.TransferRecord
 import com.android.airlink.domain.model.TransferStatus
@@ -64,6 +68,12 @@ class TransferRepositoryImplTest {
         private val downloads: File = Files.createTempDirectory("airlink").toFile()
         private val coordinator = mockk<NearbyConnectionCoordinator>(relaxed = true)
         private val prefs = mockk<EncryptedPrefs>(relaxed = true)
+        private val preview = ByteArray(200) { it.toByte() }
+        private val apps = mockk<InstalledApps> {
+            every { describe("com.example") } returns PickedFile("Example.apks", content.size.toLong())
+            every { open("com.example") } answers { ByteArrayInputStream(content) }
+        }
+        private val previews = mockk<Previews> { coEvery { load(any()) } returns preview }
         private lateinit var repository: TransferRepositoryImpl
 
         // One instance for all tests: it listens on a fixed port.
@@ -92,7 +102,7 @@ class TransferRepositoryImplTest {
             val discovery = mockk<DiscoveryRepository>(relaxed = true) {
                 every { observeNearbyDevices() } returns flowOf(listOf(maya))
             }
-            repository = TransferRepositoryImpl(context, crypto, prefs, coordinator, historyRepository, discovery)
+            repository = TransferRepositoryImpl(context, crypto, prefs, coordinator, historyRepository, discovery, apps, previews)
         }
     }
 
@@ -122,6 +132,23 @@ class TransferRepositoryImplTest {
         assertTrue(statuses.any { it.status == TransferStatus.WAITING_FOR_ACCEPT })
         assertArrayEquals(content, received.toByteArray())
         assertEquals(content.size.toLong(), awaitHistory().fileSize)
+    }
+
+    @Test
+    fun sendsAnInstalledAppWithItsPicture() = test {
+        var offered: StartTransferPayload? = null
+        val statuses = send("app:com.example") { channel, start ->
+            offered = start
+            channel.ack(start.jobId, true)
+            var left = content.size
+            while (left > 0) left -= channel.readEncryptedBytes(PacketType.FILE_CHUNK).size
+            channel.readJson(PacketType.VERIFY, FileMetadataPayload.serializer())
+            channel.ack(start.jobId, true)
+            channel.readJson(PacketType.COMPLETE, CompletePayload.serializer())
+        }
+        assertEquals(TransferStatus.SUCCESS, statuses.last().status)
+        assertEquals(listOf("Example.apks"), statuses.last().fileNames)
+        assertArrayEquals(preview, Base64Compat.decode(offered!!.previewBase64!!))
     }
 
     @Test
@@ -160,6 +187,19 @@ class TransferRepositoryImplTest {
         awaitStatus(jobId, TransferStatus.SUCCESS)
         assertArrayEquals(content, File(downloads, "photo.jpg").readBytes())
         sender.close()
+    }
+
+    @Test
+    fun showsThePreviewButNotAnOversizedOne() = test {
+        for ((sent, shown) in listOf(preview to true, ByteArray(MAX_PREVIEW_BYTES + 100) to false)) {
+            val sender = connectAsSender()
+            val jobId = sender.offer("photo.jpg", preview = Base64Compat.encode(sent))
+            awaitStatus(jobId, TransferStatus.WAITING_FOR_ACCEPT)
+            val job = repository.observeActiveTransfers().first().first { it.id == jobId }
+            assertEquals(shown, job.preview?.contentEquals(sent) == true)
+            assertEquals(shown, job.preview != null)
+            sender.close()
+        }
     }
 
     @Test
@@ -230,6 +270,7 @@ class TransferRepositoryImplTest {
 
     /** Sends one file to a fake receiver, which takes over once it has read the offer. */
     private suspend fun CoroutineScope.send(
+        uri: String = FILE_URI,
         receiver: suspend (SecureChannel, StartTransferPayload) -> Unit
     ): List<TransferJob> = ServerSocket(0).use { server ->
         val network = mockk<Network> { every { socketFactory } returns SocketFactory.getDefault() }
@@ -244,7 +285,7 @@ class TransferRepositoryImplTest {
             receiver(channel, start)
             channel.close()
         }
-        repository.sendFiles(scannedMaya, listOf(FILE_URI)).toList().also { peer.await() }
+        repository.sendFiles(scannedMaya, listOf(uri)).toList().also { peer.await() }
     }
 
     private suspend fun connect(): Socket {
@@ -261,11 +302,11 @@ class TransferRepositoryImplTest {
         assertTrue(it.performClientHandshake("maya", "Maya", "Pixel 9", 1))
     }
 
-    private fun SecureChannel.offer(vararg names: String): String {
+    private fun SecureChannel.offer(vararg names: String, preview: String? = null): String {
         val jobId = UUID.randomUUID().toString()
         writeJson(
             PacketType.START_TRANSFER,
-            StartTransferPayload(jobId, names.size, names.size * content.size.toLong()),
+            StartTransferPayload(jobId, names.size, names.size * content.size.toLong(), preview),
             StartTransferPayload.serializer()
         )
         names.forEach { writeJson(PacketType.FILE_METADATA, metadata(jobId, it), FileMetadataPayload.serializer()) }

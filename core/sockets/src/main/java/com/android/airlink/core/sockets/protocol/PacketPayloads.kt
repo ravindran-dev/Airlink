@@ -29,7 +29,9 @@ data class AuthPayload(
 data class StartTransferPayload(
     val jobId: String,
     val fileCount: Int,
-    val totalSizeBytes: Long
+    val totalSizeBytes: Long,
+    /** Small picture of the first file. Older versions neither send nor read it. */
+    val previewBase64: String? = null
 )
 
 @Serializable

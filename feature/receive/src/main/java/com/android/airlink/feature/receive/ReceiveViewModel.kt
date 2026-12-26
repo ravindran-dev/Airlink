@@ -5,8 +5,11 @@ import androidx.lifecycle.viewModelScope
 import com.android.airlink.domain.model.TransferDirection
 import com.android.airlink.domain.model.TransferJob
 import com.android.airlink.domain.model.TransferStatus
+import com.android.airlink.domain.repository.AppInstaller
+import com.android.airlink.domain.repository.DiscoveryRepository
 import com.android.airlink.domain.repository.TransferRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -18,8 +21,13 @@ import javax.inject.Inject
 
 @HiltViewModel
 class ReceiveViewModel @Inject constructor(
-    private val transferRepository: TransferRepository
+    private val transferRepository: TransferRepository,
+    private val appInstaller: AppInstaller,
+    discoveryRepository: DiscoveryRepository
 ) : ViewModel() {
+
+    /** Emits when another phone starts connecting, a few seconds before its request arrives. */
+    val incomingConnections: Flow<Unit> = discoveryRepository.observeIncomingConnections()
 
     private val dismissedIds = MutableStateFlow<Set<String>>(emptySet())
 
@@ -55,6 +63,8 @@ class ReceiveViewModel @Inject constructor(
         }
         dismiss(jobId)
     }
+
+    fun installApps(job: TransferJob) = appInstaller.install(job.receivedUris)
 
     fun cancelTransfer(jobId: String) {
         transferRepository.cancelTransfer(jobId)

@@ -49,9 +49,15 @@ import com.android.airlink.designsystem.theme.Motion
 /**
  * A sheet that slides up from the bottom. It stays until [value] becomes null, and keeps showing
  * the last value while it slides away. [onDismiss] is null while it can't be dismissed.
+ * [overlay] covers the whole screen.
  */
 @Composable
-fun <T : Any> BottomSheet(value: T?, onDismiss: (() -> Unit)?, content: @Composable ColumnScope.(T) -> Unit) {
+fun <T : Any> BottomSheet(
+    value: T?,
+    onDismiss: (() -> Unit)?,
+    overlay: @Composable (T) -> Unit = {},
+    content: @Composable ColumnScope.(T) -> Unit
+) {
     var shown by remember { mutableStateOf(value) }
     val visible = remember { MutableTransitionState(false) }
     if (value != null) shown = value
@@ -127,6 +133,7 @@ fun <T : Any> BottomSheet(value: T?, onDismiss: (() -> Unit)?, content: @Composa
                     ) { content(current) }
                 }
             }
+            overlay(current)
         }
     }
 }

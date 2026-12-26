@@ -39,6 +39,8 @@ fun FileRow(
     modifier: Modifier = Modifier,
     minHeight: Dp = 56.dp,
     icon: ImageVector = fileIcon(name),
+    /** Replaces [icon]. */
+    leading: (@Composable () -> Unit)? = null,
     detailIcon: ImageVector? = null,
     detailColor: androidx.compose.ui.graphics.Color = AirLinkTheme.colors.textSecondary,
     end: @Composable () -> Unit = {}
@@ -48,7 +50,7 @@ fun FileRow(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = AirLinkTheme.colors.textSecondary, modifier = Modifier.size(24.dp))
+        if (leading != null) leading() else Icon(icon, contentDescription = null, tint = AirLinkTheme.colors.textSecondary, modifier = Modifier.size(24.dp))
         Column(Modifier.weight(1f)) {
             MiddleEllipsisText(name, AirLinkTheme.type.bodyLarge.copy(fontWeight = FontWeight.Medium))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {

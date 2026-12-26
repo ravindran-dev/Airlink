@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -35,7 +36,10 @@ import androidx.compose.ui.unit.em
 import com.android.airlink.designsystem.components.BottomSheet
 import com.android.airlink.designsystem.components.ErrorLabel
 import com.android.airlink.designsystem.components.FileRow
+import com.android.airlink.designsystem.components.FlightPhase
+import com.android.airlink.designsystem.components.FlyingFile
 import com.android.airlink.designsystem.components.LinkState
+import com.android.airlink.designsystem.components.LocalTouchRipple
 import com.android.airlink.designsystem.components.PrimaryButton
 import com.android.airlink.designsystem.components.SecondaryButton
 import com.android.airlink.designsystem.components.ShortLink
@@ -47,6 +51,11 @@ import com.android.airlink.domain.format.formatTimeLeft
 import com.android.airlink.domain.format.summarizeNames
 import com.android.airlink.domain.model.TransferJob
 import com.android.airlink.domain.model.TransferStatus
+import com.android.airlink.domain.model.isAppFile
+import kotlinx.coroutines.delay
+
+/** The file needs this long to cross the edge after "Accept". */
+private const val FILE_ARRIVES_MS = 300L
 
 /** Shown over whatever screen is open when another phone sends something. */
 @Composable
@@ -54,9 +63,15 @@ fun ReceiveSheet(viewModel: ReceiveViewModel) {
     val job by viewModel.activeReceive.collectAsState()
     val haptic = LocalHapticFeedback.current
     val status = job?.status
+    val ripple = LocalTouchRipple.current
+    LaunchedEffect(viewModel) { viewModel.incomingConnections.collect { ripple.start() } }
     LaunchedEffect(job?.id, status) {
         if (status == TransferStatus.WAITING_FOR_ACCEPT || status == TransferStatus.SUCCESS) {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+        if (status == TransferStatus.TRANSFERRING) {
+            delay(FILE_ARRIVES_MS)
+            ripple.start()
         }
     }
 
@@ -68,6 +83,18 @@ fun ReceiveSheet(viewModel: ReceiveViewModel) {
                 TransferStatus.WAITING_FOR_ACCEPT, TransferStatus.TRANSFERRING -> null
                 else -> ({ viewModel.dismiss(current.id) })
             }
+        },
+        overlay = { current ->
+            key(current.id) {
+                FlyingFile(
+                    when (current.status) {
+                        TransferStatus.WAITING_FOR_ACCEPT -> if (job == null) FlightPhase.RETURNED else FlightPhase.AT_EDGE
+                        TransferStatus.TRANSFERRING, TransferStatus.SUCCESS -> FlightPhase.PASSED
+                        else -> FlightPhase.RETURNED
+                    },
+                    incoming = true, current.fileNames.first(), current.fileNames.size, current.preview
+                )
+            }
         }
     ) { current ->
         when (current.status) {
@@ -76,7 +103,7 @@ fun ReceiveSheet(viewModel: ReceiveViewModel) {
                 onDecline = { viewModel.rejectTransfer(current.id) },
                 onAccept = { viewModel.acceptTransfer(current.id) }
             )
-            TransferStatus.SUCCESS -> Done(current) { viewModel.dismiss(current.id) }
+            TransferStatus.SUCCESS -> Done(current, onInstall = { viewModel.installApps(current) }) { viewModel.dismiss(current.id) }
             TransferStatus.FAILED -> Failed(current) { viewModel.dismiss(current.id) }
             else -> Receiving(current) { viewModel.cancelTransfer(current.id) }
         }
@@ -127,17 +154,18 @@ private fun Receiving(job: TransferJob, onCancel: () -> Unit) {
 }
 
 @Composable
-private fun ColumnScope.Done(job: TransferJob, onClose: () -> Unit) {
+private fun ColumnScope.Done(job: TransferJob, onInstall: () -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
+    val areApps = job.fileNames.all(::isAppFile)
     ShortLink(LinkState.SENT, 1f)
     Title("${formatFileCount(job.fileNames.size)} received")
     Body("From ${job.device.name}. Saved to Downloads.")
     Files(job)
     TwoButtons {
         SecondaryButton("Done", onClose, Modifier.weight(1f))
-        PrimaryButton("Open", {
+        PrimaryButton(if (areApps) "Install" else "Open", {
             onClose()
-            openReceivedFiles(context, job)
+            if (areApps) onInstall() else openReceivedFiles(context, job)
         }, Modifier.weight(1f))
     }
 }

@@ -1,5 +1,7 @@
 package com.android.airlink.feature.transfer
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,8 +43,11 @@ import androidx.compose.ui.unit.em
 import com.android.airlink.designsystem.components.ErrorLabel
 import com.android.airlink.designsystem.components.FileRow
 import com.android.airlink.designsystem.components.FitText
+import com.android.airlink.designsystem.components.FlightPhase
+import com.android.airlink.designsystem.components.FlyingFile
 import com.android.airlink.designsystem.components.LinkStage
 import com.android.airlink.designsystem.components.LinkState
+import com.android.airlink.designsystem.components.LocalTouchRipple
 import com.android.airlink.designsystem.components.PrimaryButton
 import com.android.airlink.designsystem.components.SecondaryButton
 import com.android.airlink.designsystem.components.SentMark
@@ -52,6 +57,7 @@ import com.android.airlink.designsystem.components.TonalButton
 import com.android.airlink.designsystem.components.linkStageHeight
 import com.android.airlink.designsystem.icons.AirLinkIcons
 import com.android.airlink.designsystem.theme.AirLinkTheme
+import com.android.airlink.designsystem.theme.Motion
 import com.android.airlink.domain.format.formatDuration
 import com.android.airlink.domain.format.formatFileCount
 import com.android.airlink.domain.format.formatSize
@@ -105,6 +111,18 @@ fun TransferProgressScreen(
         else -> return
     }
 
+    val preview by viewModel.preview.collectAsState()
+    val flight = current?.takeIf { waiting == null && touched }?.let(::flightOf)
+    val ripple = LocalTouchRipple.current
+    LaunchedEffect(flight) {
+        if (flight == FlightPhase.AT_EDGE || flight == FlightPhase.PASSED) ripple.start()
+    }
+    // Keeps the name readable below the file at the edge.
+    val room by animateDpAsState(
+        if (flight == FlightPhase.AT_EDGE && !AirLinkTheme.reducedMotion) 52.dp else 0.dp,
+        tween(420, easing = Motion.Emphasized), label = "room"
+    )
+
     val haptic = LocalHapticFeedback.current
     LaunchedEffect(stage.link) {
         if (stage.link == LinkState.TOUCHING || stage.link == LinkState.SENT) {
@@ -112,18 +130,27 @@ fun TransferProgressScreen(
         }
     }
 
-    StageLayout(stage, myName, files, job) { button ->
-        when (button.action) {
-            Action.CHOOSE -> button.device?.let(viewModel::choose)
-            Action.NONE_OF_THESE -> viewModel.noneOfThese()
-            Action.SEND_NOW -> viewModel.sendNow()
-            Action.FIND_AGAIN -> viewModel.tryFindingAgain()
-            Action.CANCEL_TRANSFER -> viewModel.cancelTransfer()
-            Action.CLOSE -> onClose()
-            Action.SEND_REMAINING -> viewModel.sendRemaining()
-            Action.SEND_MORE -> job?.let { onSendMore(it.device) }
+    Box(Modifier.fillMaxSize().background(AirLinkTheme.colors.background).padding(top = room)) {
+        StageLayout(stage, myName, files, job) { button ->
+            when (button.action) {
+                Action.CHOOSE -> button.device?.let(viewModel::choose)
+                Action.NONE_OF_THESE -> viewModel.noneOfThese()
+                Action.SEND_NOW -> viewModel.sendNow()
+                Action.FIND_AGAIN -> viewModel.tryFindingAgain()
+                Action.CANCEL_TRANSFER -> viewModel.cancelTransfer()
+                Action.CLOSE -> onClose()
+                Action.SEND_REMAINING -> viewModel.sendRemaining()
+                Action.SEND_MORE -> job?.let { onSendMore(it.device) }
+            }
         }
     }
+    FlyingFile(flight, incoming = false, files.firstOrNull()?.name.orEmpty(), files.size, preview)
+}
+
+private fun flightOf(job: TransferJob): FlightPhase = when (job.status) {
+    TransferStatus.PENDING, TransferStatus.PREPARING, TransferStatus.WAITING_FOR_ACCEPT -> FlightPhase.AT_EDGE
+    TransferStatus.ACCEPTED, TransferStatus.TRANSFERRING, TransferStatus.PAUSED, TransferStatus.SUCCESS -> FlightPhase.PASSED
+    TransferStatus.REJECTED, TransferStatus.CANCELLED, TransferStatus.FAILED -> FlightPhase.RETURNED
 }
 
 private val sendNowButton = ScreenButton(ButtonKind.TONAL, "Send now, without touching", Action.SEND_NOW)

@@ -16,6 +16,8 @@ interface DiscoveryRepository {
     fun observeBumps(): Flow<Unit>
     /** Emits the ID of a nearby phone when it says it was touched. Older versions never say so. */
     fun observeTouchedPhones(): Flow<String>
+    /** Emits when a nearby phone starts connecting to send something. */
+    fun observeIncomingConnections(): Flow<Unit>
     /** Makes this phone visible, and tells others when it is touched. */
     fun startBroadcasting(deviceId: String, deviceName: String, deviceModel: String, publicKeyBase64: String)
     fun stopBroadcasting()

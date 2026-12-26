@@ -29,6 +29,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.android.airlink.core.notification.FileTransferService
 import com.android.airlink.core.permissions.PermissionManager
+import com.android.airlink.designsystem.components.TouchRippleHost
 import com.android.airlink.designsystem.theme.AirLinkTheme
 import com.android.airlink.domain.model.Device
 import com.android.airlink.domain.model.ThemeMode
@@ -76,8 +77,10 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.DARK -> true
             }
             AirLinkTheme(isDark) {
-                Box(Modifier.fillMaxSize().background(AirLinkTheme.colors.background)) {
-                    AirLinkAppNavigation(profileRepository)
+                TouchRippleHost {
+                    Box(Modifier.fillMaxSize().background(AirLinkTheme.colors.background)) {
+                        AirLinkAppNavigation(profileRepository)
+                    }
                 }
             }
         }

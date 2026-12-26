@@ -57,6 +57,10 @@ class TransferViewModel @Inject constructor(
     private val _files = MutableStateFlow<List<PickedFile>>(emptyList())
     val files: StateFlow<List<PickedFile>> = _files.asStateFlow()
 
+    /** A small encoded picture of the first file. */
+    private val _preview = MutableStateFlow<ByteArray?>(null)
+    val preview: StateFlow<ByteArray?> = _preview.asStateFlow()
+
     /** Null once sending has started. */
     private val _bringTogether = MutableStateFlow<BringTogether?>(null)
     val bringTogether: StateFlow<BringTogether?> = _bringTogether.asStateFlow()
@@ -89,6 +93,7 @@ class TransferViewModel @Inject constructor(
         chosen = device
         _bringTogether.value = BringTogether(device, device?.rssi?.let { Proximity.of(it) })
         viewModelScope.launch { _files.value = transferRepository.describeFiles(fileUris) }
+        viewModelScope.launch { _preview.value = transferRepository.loadPreview(fileUris.first()) }
 
         discoveryRepository.startDiscovery()
         watcher = viewModelScope.launch {

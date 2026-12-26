@@ -1,2 +1,3 @@
-- With several phones around, AirLink finds the one you touched
-- If it can't tell, it asks “Which phone?” instead of guessing
+- Touch two phones and watch the file slide from one screen to the other
+- Send installed apps from Files > Apps, and install them on the other phone
+- With several phones around, AirLink finds the one you touched, or asks

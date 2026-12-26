@@ -8,7 +8,7 @@ plugins {
 
 // The only place to change for a new version. The updater compares codes made the same way from
 // release tags, so 1.2.3 is always 1002003.
-val appVersion = "1.1.2"
+val appVersion = "1.2.0"
 
 android {
     namespace = "com.android.airlink"
