@@ -40,11 +40,12 @@ class UpdateRepositoryTest {
     private var supportsRanges = true
 
     private lateinit var repository: UpdateRepositoryImpl
+    private lateinit var answering: Thread
 
     @Before
     fun setUp() {
-        thread(isDaemon = true) {
-            // Ends when tearDown closes the socket.
+        answering = thread(isDaemon = true) {
+            // Ends when the socket is closed.
             runCatching { while (true) server.accept().use { runCatching { answer(it) } } }
         }
         every { verifier.installedVersionCode } returns 1_001_000
@@ -54,7 +55,11 @@ class UpdateRepositoryTest {
     }
 
     @After
-    fun tearDown() = server.close()
+    fun stopServer() {
+        server.close()
+        // Until its thread ends, a closed server can still answer one more request.
+        answering.join(5_000)
+    }
 
     private fun answer(socket: Socket) {
         val lines = socket.getInputStream().bufferedReader().lineSequence().takeWhile { it.isNotEmpty() }.toList()
@@ -157,7 +162,7 @@ class UpdateRepositoryTest {
         assertEquals(UpdateState.UpToDate, later.state.value)
         assertTrue(files.isEmpty())
 
-        server.close()
+        stopServer()
         later.check()
         assertEquals(UpdateState.CheckFailed, later.state.value)
     }
