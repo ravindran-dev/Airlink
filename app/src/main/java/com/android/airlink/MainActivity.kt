@@ -132,7 +132,7 @@ fun AirLinkAppNavigation(profileRepository: ProfileRepository) {
             val viewModel: OnboardingViewModel = hiltViewModel()
             OnboardingScreen(
                 viewModel = viewModel,
-                logo = painterResource(R.mipmap.ic_launcher_airlink_foreground),
+                logo = painterResource(R.drawable.airlink_logo),
                 onOnboardingCompleted = {
                     navController.navigate(Route.HOME) { popUpTo(Route.ONBOARDING) { inclusive = true } }
                 }

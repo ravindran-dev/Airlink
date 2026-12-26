@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo.svg" width="280" alt="AirLink logo" />
+</p>
+
 # AirLink
 
 AirLink is a production-quality Android application that enables extremely fast, secure, peer-to-peer file sharing with an experience that feels as smooth as AirDrop. It relies entirely on Android's public APIs without utilizing any proprietary protocols or assets.
