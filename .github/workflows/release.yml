@@ -1,0 +1,44 @@
+# Pushing a tag such as v1.2.0 publishes the version that AirLink offers as an update.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+concurrency:
+  group: release-${{ github.ref }}
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the tag matches the app version
+        run: |
+          version=$(sed -n 's/^val appVersion = "\(.*\)"/\1/p' app/build.gradle.kts)
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "::error::Tag $GITHUB_REF_NAME, but the app is $version"; exit 1; }
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.AIRLINK_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo '::error::The AIRLINK_KEYSTORE_BASE64 secret is missing'; exit 1; }
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+      - name: Test and build
+        env:
+          AIRLINK_KEYSTORE: ${{ runner.temp }}/release.keystore
+          AIRLINK_KEYSTORE_PASSWORD: ${{ secrets.AIRLINK_KEYSTORE_PASSWORD }}
+          AIRLINK_KEY_ALIAS: ${{ secrets.AIRLINK_KEY_ALIAS }}
+          AIRLINK_KEY_PASSWORD: ${{ secrets.AIRLINK_KEY_PASSWORD }}
+        run: ./gradlew testDebugUnitTest :app:assembleRelease --stacktrace
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="AirLink-$GITHUB_REF_NAME.apk"
+          mv app/build/outputs/apk/release/app-release.apk "$apk"
+          gh release create "$GITHUB_REF_NAME" "$apk" --verify-tag --title "AirLink $GITHUB_REF_NAME" --notes-file docs/RELEASE_NOTES.md

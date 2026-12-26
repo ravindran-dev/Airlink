@@ -25,6 +25,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.android.airlink.core.notification.FileTransferService
 import com.android.airlink.core.permissions.PermissionManager
@@ -47,6 +48,8 @@ import com.android.airlink.feature.receive.ReceiveSheet
 import com.android.airlink.feature.receive.ReceiveViewModel
 import com.android.airlink.feature.settings.SettingsScreen
 import com.android.airlink.feature.settings.SettingsViewModel
+import com.android.airlink.feature.settings.UpdateSheet
+import com.android.airlink.feature.settings.UpdateViewModel
 import com.android.airlink.feature.transfer.TransferProgressScreen
 import com.android.airlink.feature.transfer.TransferViewModel
 import dagger.hilt.android.AndroidEntryPoint
@@ -93,6 +96,7 @@ private object Route {
 fun AirLinkAppNavigation(profileRepository: ProfileRepository) {
     val navController = rememberNavController()
     val receiveViewModel: ReceiveViewModel = hiltViewModel()
+    val updateViewModel: UpdateViewModel = hiltViewModel()
 
     // Holds the phone and files chosen on other screens while the transfer screen opens.
     val selection: SendSelectionViewModel = viewModel()
@@ -173,7 +177,7 @@ fun AirLinkAppNavigation(profileRepository: ProfileRepository) {
 
         composable(Route.SETTINGS) {
             val viewModel: SettingsViewModel = hiltViewModel()
-            SettingsScreen(viewModel = viewModel, onNavigateBack = { navController.popBackStack() })
+            SettingsScreen(viewModel = viewModel, updateViewModel = updateViewModel, onNavigateBack = { navController.popBackStack() })
         }
 
         composable(Route.QR) {
@@ -208,6 +212,9 @@ fun AirLinkAppNavigation(profileRepository: ProfileRepository) {
             )
         }
     }
+
+    val route = navController.currentBackStackEntryAsState().value?.destination?.route
+    UpdateSheet(updateViewModel, canShow = route == Route.HOME || route == Route.SETTINGS)
 
     // On top of whatever is open, so that a request is never missed.
     ReceiveSheet(viewModel = receiveViewModel)

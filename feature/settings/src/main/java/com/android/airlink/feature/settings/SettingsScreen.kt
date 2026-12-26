@@ -46,13 +46,15 @@ import com.android.airlink.designsystem.components.SegmentedControl
 import com.android.airlink.designsystem.icons.AirLinkIcons
 import com.android.airlink.designsystem.theme.AirLinkTheme
 import com.android.airlink.domain.model.ThemeMode
+import com.android.airlink.domain.model.UpdateState
 import com.android.airlink.domain.model.VisibilityMode
 
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel, onNavigateBack: () -> Unit) {
+fun SettingsScreen(viewModel: SettingsViewModel, updateViewModel: UpdateViewModel, onNavigateBack: () -> Unit) {
     val name by viewModel.deviceName.collectAsState()
     val visibility by viewModel.visibilityMode.collectAsState()
     val theme by viewModel.themeMode.collectAsState()
+    val update by updateViewModel.state.collectAsState()
     val colors = AirLinkTheme.colors
     val context = LocalContext.current
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
@@ -109,6 +111,16 @@ fun SettingsScreen(viewModel: SettingsViewModel, onNavigateBack: () -> Unit) {
             InfoRow(AirLinkIcons.Info, "Version", null, Modifier.padding(horizontal = 24.dp)) {
                 Text(version, style = AirLinkTheme.type.bodyLarge, color = colors.textSecondary)
             }
+            InfoRow(
+                AirLinkIcons.Refresh,
+                "Updates",
+                describe(update),
+                Modifier
+                    .clickable(role = Role.Button, onClick = updateViewModel::checkOrOpen)
+                    .padding(horizontal = 24.dp)
+            ) {
+                Icon(AirLinkIcons.ChevronRight, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(24.dp))
+            }
         }
     }
 
@@ -132,4 +144,15 @@ fun SettingsScreen(viewModel: SettingsViewModel, onNavigateBack: () -> Unit) {
             PrimaryButton("Save", ::save, Modifier.weight(1f), enabled = text.isNotBlank())
         }
     }
+}
+
+private fun describe(state: UpdateState) = when (state) {
+    UpdateState.Unknown -> "Check for a new version"
+    UpdateState.Checking -> "Checking"
+    UpdateState.UpToDate -> "You have the latest version"
+    UpdateState.CheckFailed -> "Couldn’t check. Connect to the internet, then tap to try again"
+    is UpdateState.Available -> "Version ${state.update.versionName} is available"
+    is UpdateState.Downloading -> "Downloading, ${(state.progress * 100).toInt()}%"
+    is UpdateState.Ready -> "Version ${state.update.versionName} is ready to install"
+    is UpdateState.Failed -> "The update didn’t download. Tap to try again"
 }

@@ -35,8 +35,12 @@ The application is built using a modern **Clean Architecture** approach with a h
    ./gradlew testDebugUnitTest
    ```
 
+## Updates
+AirLink checks this repository's GitHub releases when it starts and offers newer versions. See [docs/RELEASING.md](docs/RELEASING.md) for how to publish one. Checking for updates is the only time the app uses the internet.
+
 ## Design Overview
 - **Color:** Navy and white with a blue-to-cyan gradient for the main action and the link. Light, dark and system themes.
+- **Tab bar:** A floating glass capsule, drawn with [Kyant0/backdrop](https://github.com/Kyant0/backdrop) (Apache License 2.0). Before Android 12 it is a plain surface.
 - **Typography:** `Sora` for headings and `Onest` for everything else, both under the SIL Open Font License (see `designsystem/src/main/assets/licenses`).
 - **The link:** One line joins the two phones. It is dotted while they look for each other, fills with progress, and breaks where a transfer stopped.
 - **Accessibility:** Layouts adapt to large text and small screens, and animations stop when Android's animations are turned off.

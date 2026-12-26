@@ -18,6 +18,7 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -61,6 +62,7 @@ import com.android.airlink.designsystem.components.EmptyState
 import com.android.airlink.designsystem.components.FileRow
 import com.android.airlink.designsystem.components.FilterChip
 import com.android.airlink.designsystem.components.IconAction
+import com.android.airlink.designsystem.components.LocalTabBarSpace
 import com.android.airlink.designsystem.components.ScreenHeader
 import com.android.airlink.designsystem.components.SecondaryButton
 import com.android.airlink.designsystem.components.SectionLabel
@@ -125,7 +127,7 @@ fun HistoryTab(viewModel: HistoryViewModel) {
                 },
                 Modifier.padding(horizontal = 24.dp).padding(top = 120.dp)
             )
-            else -> LazyColumn(Modifier.weight(1f)) {
+            else -> LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = LocalTabBarSpace.current)) {
                 item(key = "totals") {
                     Row(
                         Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
@@ -142,7 +144,7 @@ fun HistoryTab(viewModel: HistoryViewModel) {
                             isOpen = swiped == record.id,
                             onOpenChange = { open -> if (open) swiped = record.id else if (swiped == record.id) swiped = null },
                             onDelete = { viewModel.deleteRecord(record.id) },
-                            modifier = Modifier.animateItemPlacement()
+                            modifier = Modifier.animateItem()
                         ) { HistoryRow(record, onOpen = { openRecord(context, record) }, onDelete = { viewModel.deleteRecord(record.id) }) }
                     }
                 }

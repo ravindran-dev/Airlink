@@ -100,7 +100,7 @@ fun DestructiveButton(text: String, onClick: () -> Unit, modifier: Modifier = Mo
     val colors = AirLinkTheme.colors
     BaseButton(
         text, onClick, modifier, null, SolidColor(colors.error),
-        if (colors.isDark) colors.onPrimary else colors.surface
+        if (colors.isDark) colors.background else colors.surface
     )
 }
 

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -55,6 +56,7 @@ import com.android.airlink.designsystem.components.EmptyState
 import com.android.airlink.designsystem.components.FileRow
 import com.android.airlink.designsystem.components.IconAction
 import com.android.airlink.designsystem.components.InfoRow
+import com.android.airlink.designsystem.components.LocalTabBarSpace
 import com.android.airlink.designsystem.components.PrimaryButton
 import com.android.airlink.designsystem.components.ScreenHeader
 import com.android.airlink.designsystem.components.SelectionMark
@@ -141,7 +143,7 @@ fun FilesTab(
             ScreenHeader("Files", Modifier.padding(top = 4.dp)) {
                 IconAction(AirLinkIcons.Search, "Search files", { viewModel.search("") })
             }
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = LocalTabBarSpace.current)) {
                 Folder.entries.forEach { folder ->
                     val files = state.folders[folder]
                     if (folder == Folder.RECEIVED || canBrowse) {
@@ -192,7 +194,7 @@ private fun CategoryRow(icon: ImageVector, title: String, detail: String, size: 
 private fun FolderContent(state: FilesState, viewModel: FilesViewModel, onSend: (List<String>) -> Unit) {
     val colors = AirLinkTheme.colors
     val selected = state.selectedFiles
-    Column(Modifier.fillMaxSize().imePadding()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
         ScreenHeader(
             when {
                 selected.isNotEmpty() -> "${selected.size} selected"

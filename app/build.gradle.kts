@@ -6,6 +6,10 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// The only place to change for a new version. The updater compares codes made the same way from
+// release tags, so 1.2.3 is always 1002003.
+val appVersion = "1.1.1"
+
 android {
     namespace = "com.android.airlink"
     compileSdk = 34
@@ -14,8 +18,10 @@ android {
         applicationId = "com.android.airlink"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = appVersion.split(".").map(String::toInt).let { (major, minor, patch) ->
+            major * 1_000_000 + minor * 1_000 + patch
+        }
+        versionName = appVersion
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -23,8 +29,21 @@ android {
         }
     }
 
+    signingConfigs {
+        // Updates only install over an app signed with the same key. The release workflow provides it.
+        create("release") {
+            providers.environmentVariable("AIRLINK_KEYSTORE").orNull?.let {
+                storeFile = file(it)
+                storePassword = System.getenv("AIRLINK_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("AIRLINK_KEY_ALIAS")
+                keyPassword = System.getenv("AIRLINK_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release").takeIf { it.storeFile != null }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

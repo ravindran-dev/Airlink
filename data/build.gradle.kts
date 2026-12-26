@@ -41,6 +41,7 @@ dependencies {
     ksp(libs.hilt.compiler)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.timber)
+    implementation(libs.androidx.core.ktx)
     
     // Testing
     testImplementation(libs.junit)

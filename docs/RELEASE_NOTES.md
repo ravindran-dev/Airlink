@@ -1,0 +1,4 @@
+- Blue colours across the app
+- New logo
+- Floating glass tab bar
+- AirLink can now update itself

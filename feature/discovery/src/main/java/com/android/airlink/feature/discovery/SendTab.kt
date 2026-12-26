@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.android.airlink.designsystem.components.IconAction
+import com.android.airlink.designsystem.components.LocalTabBarSpace
 import com.android.airlink.designsystem.components.RADAR_TURN_MS
 import com.android.airlink.designsystem.components.Radar
 import com.android.airlink.designsystem.components.RadarPhone
@@ -215,7 +216,7 @@ fun SendTab(
             )
             else -> SendControl("Send files", "Pick files, then touch any phone", onPickFiles, control)
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(14.dp + LocalTabBarSpace.current))
     }
 }
 
@@ -319,7 +320,7 @@ private fun PhoneLine(phones: List<NearbyPhone>, onSelect: (Device) -> Unit, mod
                 Modifier
                     // Each row draws the line down to the row below, so it has to stay behind that one.
                     .zIndex(-index.toFloat())
-                    .animateItemPlacement(tween(520, easing = Motion.Emphasized))
+                    .animateItem(tween(520, easing = Motion.Emphasized))
                     .fillMaxWidth()
                     .drawBehind {
                         val center = (rowHeight / 2).toPx()
@@ -344,7 +345,7 @@ private fun PhoneLine(phones: List<NearbyPhone>, onSelect: (Device) -> Unit, mod
         }
         item(key = "looking") {
             val x = phones.lastOrNull()?.let { lineX(it.proximity) } ?: lineX(Proximity.VERY_CLOSE)
-            LookingTail(x, if (phones.isEmpty()) 0.dp else rowHeight / 2, Modifier.zIndex(-1000f).animateItemPlacement())
+            LookingTail(x, if (phones.isEmpty()) 0.dp else rowHeight / 2, Modifier.zIndex(-1000f).animateItem())
         }
     }
 }
