@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import com.android.airlink.core.logging.AirLinkLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -54,6 +55,7 @@ class BleSignalClient @Inject constructor(
         private const val ATTEMPT_TIMEOUT_MS = 30_000L
         private const val POLL_INTERVAL_MS = 1_500L
         private const val MAX_ATTEMPTS = 2
+        private const val RETRY_DELAY_MS = 800L
     }
 
     /**
@@ -65,6 +67,8 @@ class BleSignalClient @Inject constructor(
             AirLinkLogger.i(TAG, "Signalling attempt $attempt/$MAX_ATTEMPTS to $bleAddress")
             val creds = attemptRequestGroup(bleAddress, myId, myName)
             if (creds != null) return creds
+            // An immediate reconnect usually fails the same way; let the Bluetooth stack settle.
+            if (attempt < MAX_ATTEMPTS) delay(RETRY_DELAY_MS)
         }
         AirLinkLogger.e(TAG, "All signalling attempts to $bleAddress failed")
         return null

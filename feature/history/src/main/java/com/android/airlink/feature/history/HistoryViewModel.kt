@@ -16,8 +16,9 @@ class HistoryViewModel @Inject constructor(
     private val historyRepository: HistoryRepository
 ) : ViewModel() {
 
-    val historyRecords: StateFlow<List<TransferRecord>> = historyRepository.getHistory()
-        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    /** Null until the history has been read. */
+    val historyRecords: StateFlow<List<TransferRecord>?> = historyRepository.getHistory()
+        .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     fun clearHistory() {
         viewModelScope.launch {

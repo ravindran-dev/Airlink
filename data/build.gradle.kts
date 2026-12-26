@@ -22,6 +22,10 @@ android {
     kotlinOptions {
         jvmTarget = "21"
     }
+    testOptions {
+        // Lets plain JVM tests touch Android classes such as ContentValues.
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {

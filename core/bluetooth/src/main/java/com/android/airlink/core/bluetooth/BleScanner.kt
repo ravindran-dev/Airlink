@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
 import com.android.airlink.core.bluetooth.model.DiscoveredBluetoothDevice
+import com.android.airlink.core.bluetooth.model.latestPerDevice
 import com.android.airlink.core.logging.AirLinkLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
@@ -33,6 +34,7 @@ class BleScanner @Inject constructor(
     val discoveredDevices: StateFlow<List<DiscoveredBluetoothDevice>> = _discoveredDevices.asStateFlow()
 
     private val deviceCache = ConcurrentHashMap<String, DiscoveredBluetoothDevice>()
+    private val retryAfter = ConcurrentHashMap<String, Long>()
     private val gattConnections = ConcurrentHashMap<String, BluetoothGatt>()
     private var scanCallback: ScanCallback? = null
     
@@ -44,6 +46,8 @@ class BleScanner @Inject constructor(
         private const val TAG = "BleScanner"
         private const val DEVICE_TIMEOUT_MS = 12000L // 12 seconds timeout to disappear
         private const val CLEANUP_INTERVAL_MS = 4000L
+        private const val RESOLVE_TIMEOUT_MS = 10_000L
+        private const val RESOLVE_RETRY_MS = 2_000L
     }
 
     @SuppressLint("MissingPermission")
@@ -91,11 +95,18 @@ class BleScanner @Inject constructor(
 
             override fun onScanFailed(errorCode: Int) {
                 AirLinkLogger.e(TAG, "Scan failed with error code: $errorCode")
-                isScanning = false
+                // Clears the scan state, so the next startScanning() really starts one.
+                handler.post { stopScanning() }
             }
         }
 
-        scanner?.startScan(filters, settings, scanCallback)
+        try {
+            scanner?.startScan(filters, settings, scanCallback)
+        } catch (e: SecurityException) {
+            AirLinkLogger.e(TAG, "Bluetooth permission missing, not scanning", e)
+            stopScanning()
+            return false
+        }
         AirLinkLogger.i(TAG, "BLE Scanning started successfully")
         return true
     }
@@ -116,6 +127,9 @@ class BleScanner @Inject constructor(
 
         // If we see a new device, we need to connect via GATT and read the complete profile
         if (gattConnections.containsKey(address)) return // Connection already in progress
+        if (System.currentTimeMillis() < (retryAfter[address] ?: 0L)) return
+        // Pushed back again on every attempt, so an unreachable phone isn't retried on every scan result.
+        retryAfter[address] = System.currentTimeMillis() + RESOLVE_RETRY_MS
 
         AirLinkLogger.d(TAG, "Discovered new AirLink device: $address, resolving GATT metadata...")
         
@@ -196,7 +210,16 @@ class BleScanner @Inject constructor(
         }
 
         val gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
-        gatt?.let { gattConnections[address] = it }
+        gatt?.let {
+            gattConnections[address] = it
+            // Some stacks never report a failed connection; without this the phone stays unseen.
+            handler.postDelayed({
+                if (gattConnections.remove(address, it)) {
+                    it.disconnect()
+                    it.close()
+                }
+            }, RESOLVE_TIMEOUT_MS)
+        }
     }
 
     private fun parseAndCacheMetadata(address: String, data: ByteArray, rssi: Int) {
@@ -226,7 +249,7 @@ class BleScanner @Inject constructor(
 
     private fun updateState() {
         scanScope?.launch {
-            _discoveredDevices.value = deviceCache.values.toList().sortedByDescending { it.rssi }
+            _discoveredDevices.value = latestPerDevice(deviceCache.values)
         }
     }
 
@@ -276,6 +299,7 @@ class BleScanner @Inject constructor(
             }
         }
         gattConnections.clear()
+        retryAfter.clear()
         deviceCache.clear()
         _discoveredDevices.value = emptyList()
         AirLinkLogger.i(TAG, "BLE Scanning stopped")

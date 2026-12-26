@@ -238,7 +238,10 @@ class WifiDirectManager @Inject constructor(
                         isConnected = false,
                         connectionInfo = null,
                         groupOwnerAddress = null,
-                        isGroupOwner = false
+                        isGroupOwner = false,
+                        // The group is gone, so its credentials must not be handed out again.
+                        groupSsid = null,
+                        groupPassphrase = null
                     )
                 }
             }

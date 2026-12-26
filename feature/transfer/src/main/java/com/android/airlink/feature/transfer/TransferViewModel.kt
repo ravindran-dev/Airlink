@@ -3,174 +3,158 @@ package com.android.airlink.feature.transfer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.airlink.domain.model.Device
+import com.android.airlink.domain.model.PickedFile
+import com.android.airlink.domain.model.Proximity
 import com.android.airlink.domain.model.TransferJob
 import com.android.airlink.domain.repository.DiscoveryRepository
+import com.android.airlink.domain.repository.ProfileRepository
 import com.android.airlink.domain.repository.TransferRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+/** Waiting for the phones to touch. */
+data class BringTogether(
+    /** Null until a phone is found, when no phone was chosen beforehand. */
+    val target: Device?,
+    val proximity: Proximity?,
+    /** The phones touched, or "Send now" was tapped, but no phone was close enough to pick. */
+    val missed: Boolean = false
+)
 
 @HiltViewModel
 class TransferViewModel @Inject constructor(
     private val transferRepository: TransferRepository,
     private val discoveryRepository: DiscoveryRepository,
-    private val bumpDetector: BumpDetector
+    private val bumpDetector: BumpDetector,
+    profileRepository: ProfileRepository
 ) : ViewModel() {
 
-    companion object {
-        // Gate used when a specific device was already chosen from the list.
-        private const val RSSI_NEAR_DBM = -55
-        // Stricter gate for "identify by touch" mode, since the bump itself picks the device —
-        // we want higher confidence that this really is the phone we just touched, not some
-        // other AirLink device merely sitting nearby.
-        private const val RSSI_CONTACT_DBM = -50
-        private const val BUMP_MISSED_RESET_MS = 1800L
+    private companion object {
+        // Stricter than "very close", because the touch itself picks the phone: it has to be the
+        // one we just touched, not another one lying nearby.
+        const val CONTACT_DBM = -50
     }
+
+    val myName: StateFlow<String> = profileRepository.getDeviceName()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
+
+    private val _files = MutableStateFlow<List<PickedFile>>(emptyList())
+    val files: StateFlow<List<PickedFile>> = _files.asStateFlow()
+
+    /** Null once sending has started. */
+    private val _bringTogether = MutableStateFlow<BringTogether?>(null)
+    val bringTogether: StateFlow<BringTogether?> = _bringTogether.asStateFlow()
 
     private val _currentJob = MutableStateFlow<TransferJob?>(null)
     val currentJob: StateFlow<TransferJob?> = _currentJob.asStateFlow()
 
-    /** True while waiting for the user to bring the phones together (device already chosen). */
-    private val _awaitingBump = MutableStateFlow(false)
-    val awaitingBump: StateFlow<Boolean> = _awaitingBump.asStateFlow()
+    /** True if the current transfer was started by touching the phones. */
+    private val _touched = MutableStateFlow(false)
+    val touched: StateFlow<Boolean> = _touched.asStateFlow()
 
-    /** True while waiting for contact with ANY nearby device (NameDrop-style — no device chosen yet). */
-    private val _awaitingContact = MutableStateFlow(false)
-    val awaitingContact: StateFlow<Boolean> = _awaitingContact.asStateFlow()
-
-    /** Live RSSI of the current target (chosen device, or the closest nearby device in contact mode). */
-    private val _targetRssi = MutableStateFlow<Int?>(null)
-    val targetRssi: StateFlow<Int?> = _targetRssi.asStateFlow()
-
-    /** Name of the current target, shown once identified. */
-    private val _targetDeviceName = MutableStateFlow<String?>(null)
-    val targetDeviceName: StateFlow<String?> = _targetDeviceName.asStateFlow()
-
-    /** Set for one frame when the bump fires, so the UI can play haptics/pulse. */
-    private val _bumpTriggered = MutableStateFlow(false)
-    val bumpTriggered: StateFlow<Boolean> = _bumpTriggered.asStateFlow()
-
-    /** Set briefly when a bump fires in contact mode but no device was close enough to identify. */
-    private val _bumpMissed = MutableStateFlow(false)
-    val bumpMissed: StateFlow<Boolean> = _bumpMissed.asStateFlow()
-
-    private var armedDevice: Device? = null
-    private var armedUris: List<String> = emptyList()
-    private var bumpWatcher: Job? = null
-    private var latestNearby: List<Device> = emptyList()
+    private var uris: List<String> = emptyList()
+    private var chosen: Device? = null
+    private var watcher: Job? = null
+    private var sending: Job? = null
 
     /**
-     * Device-first flow: a specific device was already tapped from the list. The transfer starts
-     * when the phones are brought together (or via the "Send Now" fallback).
+     * Waits for the phones to touch, then sends. Without a [device], whichever phone is touched
+     * receives the files.
      */
-    fun armBumpToSend(device: Device, fileUris: List<String>) {
-        if (_awaitingBump.value || _awaitingContact.value || _currentJob.value != null) return
-        armedDevice = device
-        armedUris = fileUris
-        _awaitingBump.value = true
-        _targetRssi.value = device.rssi
-        _targetDeviceName.value = device.name
+    fun prepare(device: Device?, fileUris: List<String>) {
+        // Called again after a rotation.
+        if (uris.isNotEmpty()) return
+        uris = fileUris
+        chosen = device
+        _bringTogether.value = BringTogether(device, device?.rssi?.let { Proximity.of(it) })
+        viewModelScope.launch { _files.value = transferRepository.describeFiles(fileUris) }
 
         discoveryRepository.startDiscovery()
+        watcher = viewModelScope.launch {
+            launch { discoveryRepository.observeNearbyDevices().collect(::onNearbyChanged) }
+            bumpDetector.bumps().collect { onTouch() }
+        }
+    }
 
-        bumpWatcher = viewModelScope.launch {
-            launch {
-                discoveryRepository.observeNearbyDevices().collect { devices ->
-                    devices.firstOrNull { it.id == device.id }?.rssi?.let { _targetRssi.value = it }
-                }
-            }
-            bumpDetector.bumps().collect {
-                val rssi = _targetRssi.value
-                // Fire when the peer reads as very close; if we have no fresh reading, trust the
-                // bump alone rather than leaving the user stuck.
-                if (rssi == null || rssi >= RSSI_NEAR_DBM) {
-                    _bumpTriggered.value = true
-                    finishBump()
-                }
+    private fun onNearbyChanged(devices: List<Device>) {
+        val chosenId = chosen?.id
+        val found = if (chosenId != null) devices.firstOrNull { it.id == chosenId } else devices.maxByOrNull { it.rssi ?: Int.MIN_VALUE }
+        _bringTogether.update { state ->
+            when {
+                state == null -> null
+                // Keep showing a chosen phone that has briefly dropped out.
+                found == null -> state.copy(target = chosen, proximity = if (chosen != null) state.proximity else null)
+                else -> BringTogether(
+                    target = found,
+                    proximity = Proximity.of(found.rssi, state.proximity.takeIf { state.target?.id == found.id }),
+                    missed = state.missed && (found.rssi ?: Int.MIN_VALUE) < CONTACT_DBM
+                )
             }
         }
     }
 
-    /**
-     * NameDrop-style flow: files are already picked, no device chosen. Bringing the phones into
-     * contact both identifies the peer (whichever nearby device reads strongest at that instant)
-     * and starts the transfer to it immediately — one physical gesture does both jobs.
-     */
-    fun armContactToSend(fileUris: List<String>) {
-        if (_awaitingBump.value || _awaitingContact.value || _currentJob.value != null) return
-        armedUris = fileUris
-        _awaitingContact.value = true
-        _targetRssi.value = null
-        _targetDeviceName.value = null
-
-        discoveryRepository.startDiscovery()
-
-        bumpWatcher = viewModelScope.launch {
-            launch {
-                discoveryRepository.observeNearbyDevices().collect { devices ->
-                    latestNearby = devices
-                    val strongest = devices.maxByOrNull { it.rssi ?: Int.MIN_VALUE }
-                    _targetRssi.value = strongest?.rssi
-                    _targetDeviceName.value = strongest?.name
-                }
-            }
-            bumpDetector.bumps().collect {
-                val candidate = latestNearby.maxByOrNull { it.rssi ?: Int.MIN_VALUE }
-                if (candidate != null && (candidate.rssi ?: Int.MIN_VALUE) >= RSSI_CONTACT_DBM) {
-                    armedDevice = candidate
-                    _bumpTriggered.value = true
-                    finishBump()
-                } else {
-                    // Contact felt, but nobody read close enough to identify — let them try again.
-                    _bumpMissed.value = true
-                    launch {
-                        kotlinx.coroutines.delay(BUMP_MISSED_RESET_MS)
-                        _bumpMissed.value = false
-                    }
-                }
-            }
+    private fun onTouch() {
+        val state = _bringTogether.value ?: return
+        val rssi = state.target?.rssi
+        val isMatch = if (chosen != null) {
+            // With no reading yet, trust the touch rather than leaving the user stuck.
+            rssi == null || rssi >= Proximity.VERY_CLOSE_DBM
+        } else {
+            rssi != null && rssi >= CONTACT_DBM
+        }
+        when {
+            isMatch -> start(state.target ?: return, touched = true)
+            // A phone already chosen just needs to come closer, which the screen says anyway.
+            chosen == null -> _bringTogether.value = state.copy(missed = true)
         }
     }
 
-    /** Manual fallback when the bump gesture isn't practical (e.g. phone lying flat). */
+    /** For when touching the phones isn't practical. */
     fun sendNow() {
-        if (_awaitingContact.value) {
-            val candidate = latestNearby.maxByOrNull { it.rssi ?: Int.MIN_VALUE } ?: return
-            armedDevice = candidate
+        val state = _bringTogether.value ?: return
+        val target = state.target
+        if (target == null) _bringTogether.value = state.copy(missed = true) else start(target, touched = false)
+    }
+
+    fun tryFindingAgain() {
+        _bringTogether.update { it?.copy(missed = false) }
+        discoveryRepository.refreshDiscovery()
+    }
+
+    /** Sends whatever hasn't arrived yet to the same phone. */
+    fun sendRemaining() {
+        val job = _currentJob.value?.takeIf { it.status.isFinished } ?: return
+        uris = uris.drop(job.filesDone)
+        _files.update { it.drop(job.filesDone) }
+        start(job.device, touched = false)
+    }
+
+    private fun start(device: Device, touched: Boolean) {
+        watcher?.cancel()
+        _touched.value = touched
+        _currentJob.value = null
+        _bringTogether.value = null
+        sending?.cancel()
+        sending = viewModelScope.launch {
+            transferRepository.sendFiles(device, uris).collect { _currentJob.value = it }
         }
-        finishBump()
     }
 
-    private fun finishBump() {
-        if (!_awaitingBump.value && !_awaitingContact.value) return
-        _awaitingBump.value = false
-        _awaitingContact.value = false
-        bumpWatcher?.cancel()
-        bumpWatcher = null
-
-        val device = armedDevice ?: return
-        val uris = armedUris
-        viewModelScope.launch {
-            transferRepository.sendFiles(device, uris).collect { job ->
-                _currentJob.value = job
-            }
-        }
-    }
-
-    fun consumeBumpTrigger() {
-        _bumpTriggered.value = false
-    }
-
-    fun cancelTransfer(jobId: String) {
-        transferRepository.cancelTransfer(jobId)
+    fun cancelTransfer() {
+        _currentJob.value?.let { transferRepository.cancelTransfer(it.id) }
     }
 
     override fun onCleared() {
-        bumpWatcher?.cancel()
+        // Leaving the screen stops the transfer; there is no way back to its progress.
+        _currentJob.value?.takeIf { !it.status.isFinished }?.let { transferRepository.cancelTransfer(it.id) }
         super.onCleared()
     }
 }

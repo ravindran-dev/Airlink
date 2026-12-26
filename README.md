@@ -6,7 +6,7 @@ AirLink is a production-quality Android application that enables extremely fast,
 * **Zero-Configuration Discovery:** Seamlessly find nearby devices using a combination of BLE Advertising/Scanning and Wi-Fi Direct.
 * **Instant Peer-to-Peer Transfer:** Uses high-speed direct TCP sockets over a Local Area Network or Wi-Fi Direct Group.
 * **End-to-End Encryption:** Implements Elliptic Curve Diffie-Hellman (ECDH) key exchange combined with AES-256-GCM encryption for all network traffic.
-* **Premium Design System:** A beautifully crafted Material 3 UI featuring dark slate colors, custom glassmorphism components, and dynamic micro-animations.
+* **Touch to Send:** Pick files, then bring the phones together. One line links the two phones on screen and fills up as the files travel.
 
 ## Architecture
 The application is built using a modern **Clean Architecture** approach with a heavily modularized structure to enforce separation of concerns and lightning-fast incremental builds.
@@ -16,30 +16,31 @@ The application is built using a modern **Clean Architecture** approach with a h
 * `:core:*`: Foundational services such as `:core:bluetooth`, `:core:wifi`, `:core:crypto`, `:core:sockets`, `:core:storage`, and `:core:notification`.
 * `:domain`: Pure Kotlin module defining all core models (e.g., `Device`, `TransferJob`) and interface repositories.
 * `:data`: Implements domain repositories utilizing dependencies from the core modules.
-* `:designsystem`: A unified Compose library hosting the AirLink theme, custom fonts, colors, and highly reusable, polished widgets (e.g., `GlassCard`, `GlassButton`, `AirLinkRadar`).
+* `:designsystem`: A unified Compose library hosting the AirLink theme, custom fonts, colors, and highly reusable, polished widgets (e.g., `PrimaryButton`, `BottomSheet`, `LinkStage`, `Radar`).
 * `:feature:*`: Independent UI flows including `:feature:discovery`, `:feature:transfer`, `:feature:receive`, `:feature:history`, `:feature:qr`, `:feature:profile`, and `:feature:settings`.
 
 ## Build Instructions
 1. Open the project in Android Studio (Jellyfish or newer recommended).
-2. Ensure you have the Android SDK for API 34 installed.
-3. Build the project:
+2. Ensure you have JDK 21 and the Android SDK for API 34 installed.
+3. Build the project (use `gradlew.bat` on Windows):
    ```bash
-   .\gradlew.bat assembleDebug
+   ./gradlew assembleDebug
    ```
 4. Run unit tests:
    ```bash
-   .\gradlew.bat test
+   ./gradlew testDebugUnitTest
    ```
 
 ## Design Overview
-AirLink leverages a sophisticated UI aesthetic:
-- **Color Palette:** HSL-tailored premium colors including `PrimaryPurple`, `SecondaryIndigo`, `AccentCyan`, and deep `DarkBackground` hues.
-- **Glassmorphism:** Frosted glass effects via the custom `GlassCard` composable, ensuring an immersive depth effect on modern Android devices.
-- **Typography:** Uses Google's modern `Outfit` font family.
-- **Animations:** Fluid state transitions, radar pulse animations for device discovery, and liquid-like circular progress indicators for file transfers.
+- **Color:** Navy and white with a blue-to-cyan gradient for the main action and the link. Light, dark and system themes.
+- **Typography:** `Sora` for headings and `Onest` for everything else, both under the SIL Open Font License (see `designsystem/src/main/assets/licenses`).
+- **The link:** One line joins the two phones. It is dotted while they look for each other, fills with progress, and breaks where a transfer stopped.
+- **Accessibility:** Layouts adapt to large text and small screens, and animations stop when Android's animations are turned off.
 
 ## Security
-Every transfer initiates an ECDH key agreement followed by symmetric AES-256-GCM encryption. Nonces are dynamically generated per frame to prevent replay attacks, ensuring military-grade security over public or untrusted Wi-Fi environments.
+Every transfer starts with an ECDH key agreement, and everything after it is encrypted with AES-256-GCM using a new nonce for every frame.
+
+The key agreement does not yet verify who is on the other end, so an attacker who can actively intercept the connection could pose as the other phone.
 
 <!-- about-the-author:start -->
 

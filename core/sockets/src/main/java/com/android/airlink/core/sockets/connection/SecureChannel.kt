@@ -7,9 +7,13 @@ import com.android.airlink.core.sockets.protocol.*
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import timber.log.Timber
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.PublicKey
@@ -20,8 +24,9 @@ class SecureChannel(
     private val socket: Socket,
     private val cryptoEngine: CryptoEngine
 ) {
-    private val inputStream: InputStream = socket.getInputStream()
-    private val outputStream: OutputStream = socket.getOutputStream()
+    // Buffered: frames are read and written in several small pieces. FrameWriter flushes each frame.
+    private val inputStream: InputStream = BufferedInputStream(socket.getInputStream(), BUFFER_SIZE)
+    private val outputStream: OutputStream = BufferedOutputStream(socket.getOutputStream(), BUFFER_SIZE)
     
     private var sessionKeyPair: KeyPair = cryptoEngine.generateKeyPair("SessionKey")
     private var derivedAesKey: SecretKey? = null
@@ -33,8 +38,12 @@ class SecureChannel(
     var remoteDeviceModel: String? = null
         private set
 
+    /** True when the other phone answered the handshake but isn't accepting transfers. */
+    var rejectedByPeer: Boolean = false
+        private set
+
     companion object {
-        private const val TAG = "SecureChannel"
+        private const val BUFFER_SIZE = 64 * 1024 + 64 // One file chunk plus frame overhead
         private val json = Json { ignoreUnknownKeys = true }
     }
 
@@ -81,6 +90,7 @@ class SecureChannel(
             
             if (!response.accepted) {
                 Timber.w("Receiver rejected connection during handshake")
+                rejectedByPeer = true
                 return false
             }
 
@@ -251,6 +261,29 @@ class SecureChannel(
         val spec = X509EncodedKeySpec(keyBytes)
         val kf = KeyFactory.getInstance("EC")
         return kf.generatePublic(spec)
+    }
+
+    /**
+     * Waits up to [timeoutMs] and reports whether the other side has closed the connection. Data
+     * that arrives meanwhile stays available to the next read. Changes the socket's read timeout,
+     * and must not run at the same time as another read.
+     */
+    fun isPeerGone(timeoutMs: Int): Boolean {
+        return try {
+            socket.soTimeout = timeoutMs
+            inputStream.mark(1)
+            val next = inputStream.read()
+            if (next == -1) {
+                true
+            } else {
+                inputStream.reset()
+                false
+            }
+        } catch (e: SocketTimeoutException) {
+            false
+        } catch (e: IOException) {
+            true
+        }
     }
 
     fun close() {

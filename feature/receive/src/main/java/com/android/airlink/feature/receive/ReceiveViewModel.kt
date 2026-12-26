@@ -56,6 +56,10 @@ class ReceiveViewModel @Inject constructor(
         dismiss(jobId)
     }
 
+    fun cancelTransfer(jobId: String) {
+        transferRepository.cancelTransfer(jobId)
+    }
+
     fun dismiss(jobId: String) {
         dismissedIds.update { it + jobId }
     }

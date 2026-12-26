@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.ServerSocket
@@ -85,5 +86,42 @@ class SecureChannelTest {
         clientSocket.close()
         serverDeferred.await()
         serverSocket.close()
+    }
+
+    @Test
+    fun peerCheckKeepsDataAndNoticesDisconnect() = runBlocking(Dispatchers.IO) {
+        ServerSocket(0).use { server ->
+            val client = async { SecureChannel(Socket("localhost", server.localPort), cryptoEngine) }
+            val receiver = SecureChannel(server.accept(), cryptoEngine)
+            val sender = client.await()
+            val handshake = async { receiver.performServerHandshake("bob", "Bob", "Pixel", 1) }
+            assertTrue(sender.performClientHandshake("alice", "Alice", "Pixel", 1))
+            assertTrue(handshake.await())
+
+            assertFalse("idle but connected", receiver.isPeerGone(50))
+
+            sender.writeJson(PacketType.ACK, AckPayload(true, "job"), AckPayload.serializer())
+            assertFalse("data waiting", receiver.isPeerGone(1000))
+            assertEquals("job", receiver.readJson(PacketType.ACK, AckPayload.serializer()).jobId)
+
+            sender.close()
+            assertTrue("disconnected", receiver.isPeerGone(1000))
+            receiver.close()
+        }
+    }
+
+    @Test
+    fun refusedHandshakeIsReportedToSender() = runBlocking(Dispatchers.IO) {
+        ServerSocket(0).use { server ->
+            val client = async { SecureChannel(Socket("localhost", server.localPort), cryptoEngine) }
+            val receiver = SecureChannel(server.accept(), cryptoEngine)
+            val sender = client.await()
+            val handshake = async { receiver.performServerHandshake("bob", "Bob", "Pixel", 1, acceptConnection = false) }
+            assertFalse(sender.performClientHandshake("alice", "Alice", "Pixel", 1))
+            assertTrue(sender.rejectedByPeer)
+            assertFalse(handshake.await())
+            sender.close()
+            receiver.close()
+        }
     }
 }

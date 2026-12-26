@@ -101,7 +101,12 @@ class BleAdvertiser @Inject constructor(
         metadataBytes = metadataJson.toByteArray(Charsets.UTF_8)
 
         // 2. Set up BLE GATT Server
-        gattServer = bluetoothManager?.openGattServer(context, gattServerCallback)
+        gattServer = try {
+            bluetoothManager?.openGattServer(context, gattServerCallback)
+        } catch (e: SecurityException) {
+            AirLinkLogger.e(TAG, "Bluetooth permission missing, not advertising", e)
+            return false
+        }
 
         // 3. Add Service and Characteristics to GATT
         val service = BluetoothGattService(SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY)
@@ -145,8 +150,8 @@ class BleAdvertiser @Inject constructor(
             .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
             .build()
 
-        // Short Name for quick identification (max 10 bytes to fit into scan response)
-        val shortName = if (deviceName.length > 8) deviceName.take(8) else deviceName
+        // The scan response has room for 13 bytes of name; more makes advertising fail outright.
+        val shortName = truncateUtf8(deviceName, 10)
         val data = AdvertiseData.Builder()
             .setIncludeDeviceName(false)
             .setIncludeTxPowerLevel(false)
@@ -154,13 +159,12 @@ class BleAdvertiser @Inject constructor(
             .build()
 
         val scanResponse = AdvertiseData.Builder()
-            .addServiceData(ParcelUuid(SERVICE_UUID), shortName.toByteArray(Charsets.UTF_8))
+            .addServiceData(ParcelUuid(SERVICE_UUID), shortName)
             .build()
 
         advertiseCallback = object : AdvertiseCallback() {
             override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
                 AirLinkLogger.i(TAG, "BLE advertising started successfully")
-                isAdvertising = true
             }
 
             override fun onStartFailure(errorCode: Int) {
@@ -170,7 +174,15 @@ class BleAdvertiser @Inject constructor(
             }
         }
 
-        advertiser?.startAdvertising(settings, data, scanResponse, advertiseCallback)
+        // Set before the asynchronous callback, so a second call can't open another GATT server.
+        isAdvertising = true
+        try {
+            advertiser?.startAdvertising(settings, data, scanResponse, advertiseCallback)
+        } catch (e: SecurityException) {
+            AirLinkLogger.e(TAG, "Bluetooth permission missing, not advertising", e)
+            stopAdvertising()
+            return false
+        }
         return true
     }
 

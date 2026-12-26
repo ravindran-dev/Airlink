@@ -8,12 +8,14 @@ import com.android.airlink.core.wifi.WifiDirectManager
 import com.android.airlink.core.wifi.WifiStationConnector
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -42,7 +44,12 @@ class NearbyConnectionCoordinator @Inject constructor(
         private const val PORT = 8888
         private const val GROUP_OWNER_HOST = "192.168.49.1"
         private const val GROUP_READY_TIMEOUT_MS = 20_000L
+        // How long a hosted group waits for the sender to join before it is removed.
+        private const val GROUP_IDLE_TIMEOUT_MS = 90_000L
     }
+
+    private val incomingSessions = AtomicInteger(0)
+    private var idleTimer: Job? = null
 
     init {
         // Receiver role: react to incoming connect-requests by hosting a group.
@@ -57,6 +64,7 @@ class NearbyConnectionCoordinator @Inject constructor(
     private suspend fun hostGroupAndPublish(nonce: String) {
         // Drop stale credentials so a sender's fallback read can't pick up an old group.
         bleAdvertiser.clearConnectionInfo()
+        startIdleTimer()
         wifiDirectManager.createGroup()
         val ready = withTimeoutOrNull(GROUP_READY_TIMEOUT_MS) {
             wifiDirectManager.state
@@ -113,8 +121,23 @@ class NearbyConnectionCoordinator @Inject constructor(
         wifiStationConnector.release()
     }
 
-    /** Tears down a hosted group after receiving completes (call from disconnect flows). */
-    fun tearDownHostedGroup() {
-        wifiDirectManager.removeGroup()
+    /** Call when a sender's socket arrives; pair with [incomingSessionEnded]. */
+    fun incomingSessionStarted() {
+        incomingSessions.incrementAndGet()
+    }
+
+    /** Removes the hosted group once the last sender using it is done. */
+    fun incomingSessionEnded() {
+        if (incomingSessions.decrementAndGet() == 0) wifiDirectManager.removeGroup()
+    }
+
+    /** Removes the group if the sender asked for it but never connected. */
+    @Synchronized
+    private fun startIdleTimer() {
+        idleTimer?.cancel()
+        idleTimer = scope.launch {
+            delay(GROUP_IDLE_TIMEOUT_MS)
+            if (incomingSessions.get() == 0) wifiDirectManager.removeGroup()
+        }
     }
 }

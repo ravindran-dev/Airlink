@@ -30,6 +30,7 @@ class EncryptedPrefs @Inject constructor(
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_DEVICE_NAME = "device_name"
         private const val KEY_VISIBILITY = "visibility_mode"
+        private const val KEY_THEME = "theme_mode"
         private const val KEY_SAVE_DIR = "save_directory"
         private const val KEY_ENCRYPTION = "encryption_enabled"
         private const val KEY_DEV_MODE = "developer_mode"
@@ -101,6 +102,7 @@ class EncryptedPrefs @Inject constructor(
         }
     }
 
+    @Synchronized
     fun getDeviceId(): String {
         var id = getString(KEY_DEVICE_ID)
         if (id.isNullOrEmpty()) {
@@ -124,6 +126,12 @@ class EncryptedPrefs @Inject constructor(
 
     fun putVisibilityMode(mode: String) {
         putString(KEY_VISIBILITY, mode)
+    }
+
+    fun getThemeMode(): String? = getString(KEY_THEME)
+
+    fun putThemeMode(mode: String) {
+        putString(KEY_THEME, mode)
     }
 
     fun getSaveDirectory(): String {
