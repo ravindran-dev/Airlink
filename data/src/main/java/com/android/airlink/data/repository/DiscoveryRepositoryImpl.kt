@@ -11,14 +11,20 @@ import android.os.SystemClock
 import com.android.airlink.core.bluetooth.BleAdvertiser
 import com.android.airlink.core.bluetooth.BleScanner
 import com.android.airlink.core.storage.prefs.EncryptedPrefs
+import com.android.airlink.data.sensor.BumpDetector
 import com.android.airlink.domain.model.ConnectionType
 import com.android.airlink.domain.model.Device
 import com.android.airlink.domain.repository.DiscoveryRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -27,7 +33,8 @@ class DiscoveryRepositoryImpl @Inject constructor(
     @ApplicationContext context: Context,
     private val bleScanner: BleScanner,
     private val bleAdvertiser: BleAdvertiser,
-    private val encryptedPrefs: EncryptedPrefs
+    private val encryptedPrefs: EncryptedPrefs,
+    private val bumpDetector: BumpDetector
 ) : DiscoveryRepository {
 
     private data class Broadcast(val id: String, val name: String, val model: String, val publicKey: String)
@@ -49,6 +56,8 @@ class DiscoveryRepositoryImpl @Inject constructor(
     private var wantsScan = false
     private var broadcast: Broadcast? = null
     private var lastRefreshAt = 0L
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var bumpReports: Job? = null
 
     init {
         // Lives as long as the process, like this singleton.
@@ -131,6 +140,10 @@ class DiscoveryRepositoryImpl @Inject constructor(
         }
     }
 
+    override fun observeBumps(): Flow<Unit> = bumpDetector.bumps(BumpDetector.TOUCH)
+
+    override fun observeTouchedPhones(): Flow<String> = bleScanner.bumpedDeviceIds
+
     @Synchronized
     override fun startBroadcasting(
         deviceId: String,
@@ -143,6 +156,10 @@ class DiscoveryRepositoryImpl @Inject constructor(
         if (broadcast != null && broadcast != next) bleAdvertiser.stopAdvertising()
         broadcast = next
         advertise(next)
+        bumpReports?.cancel()
+        bumpReports = scope.launch {
+            bumpDetector.bumps(BumpDetector.TOUCHED).collect { bleAdvertiser.announceBump(deviceId) }
+        }
     }
 
     private fun advertise(details: Broadcast) {
@@ -159,6 +176,7 @@ class DiscoveryRepositoryImpl @Inject constructor(
     @Synchronized
     override fun stopBroadcasting() {
         broadcast = null
+        bumpReports?.cancel()
         bleAdvertiser.stopAdvertising()
     }
 }

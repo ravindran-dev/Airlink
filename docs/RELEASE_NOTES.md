@@ -1,4 +1,2 @@
-- Blue colours across the app
-- New logo
-- Floating glass tab bar
-- AirLink can now update itself
+- With several phones around, AirLink finds the one you touched
+- If it can't tell, it asks “Which phone?” instead of guessing

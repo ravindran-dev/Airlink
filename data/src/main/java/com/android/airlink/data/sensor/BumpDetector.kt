@@ -1,4 +1,4 @@
-package com.android.airlink.feature.transfer
+package com.android.airlink.data.sensor
 
 import android.content.Context
 import android.hardware.Sensor
@@ -27,11 +27,15 @@ class BumpDetector @Inject constructor(
 ) {
     companion object {
         // Spike above gravity (m/s^2) that counts as a bump. Tap-together lands ~12-25.
-        private const val BUMP_THRESHOLD = 11.0f
+        const val TOUCH = 11.0f
+        // The touched phone may be held still and feel less. It only backs up the sender's own bump.
+        const val TOUCHED = 6.0f
         private const val DEBOUNCE_MS = 1200L
+        private const val TOUCHED_DEBOUNCE_MS = 500L
     }
 
-    fun bumps(): Flow<Unit> = callbackFlow {
+    /** [threshold] is [TOUCH] or [TOUCHED]. */
+    fun bumps(threshold: Float): Flow<Unit> = callbackFlow {
         val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         val accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         if (sensorManager == null || accelerometer == null) {
@@ -39,15 +43,17 @@ class BumpDetector @Inject constructor(
             return@callbackFlow
         }
 
+        // A light knock on the way must not hide the touch that follows it.
+        val debounceMs = if (threshold < TOUCH) TOUCHED_DEBOUNCE_MS else DEBOUNCE_MS
         var lastBumpAt = 0L
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 val (x, y, z) = event.values
                 val magnitude = sqrt(x * x + y * y + z * z)
                 val spike = abs(magnitude - SensorManager.GRAVITY_EARTH)
-                if (spike >= BUMP_THRESHOLD) {
+                if (spike >= threshold) {
                     val now = System.currentTimeMillis()
-                    if (now - lastBumpAt >= DEBOUNCE_MS) {
+                    if (now - lastBumpAt >= debounceMs) {
                         lastBumpAt = now
                         trySend(Unit)
                     }

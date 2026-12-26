@@ -8,6 +8,8 @@ import android.bluetooth.le.AdvertiseSettings
 import android.bluetooth.le.BluetoothLeAdvertiser
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelUuid
 import com.android.airlink.core.logging.AirLinkLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -19,6 +21,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.random.Random
 
 @Singleton
 class BleAdvertiser @Inject constructor(
@@ -41,6 +44,11 @@ class BleAdvertiser @Inject constructor(
     // Centrals (senders) that subscribed to conn-info notifications, keyed by address.
     private val subscribers = ConcurrentHashMap<String, BluetoothDevice>()
 
+    private val handler = Handler(Looper.getMainLooper())
+    private var bumpCallback: AdvertiseCallback? = null
+    private var bumpSequence = Random.nextInt().toByte()
+    private val stopBump = Runnable { stopBumpBeacon() }
+
     // Emitted whenever a sender writes a connect-request to the control characteristic.
     private val _connectRequests = MutableSharedFlow<ConnectRequest>(extraBufferCapacity = 8)
     val connectRequests: SharedFlow<ConnectRequest> = _connectRequests.asSharedFlow()
@@ -55,6 +63,7 @@ class BleAdvertiser @Inject constructor(
 
     companion object {
         private const val TAG = "BleAdvertiser"
+        private const val BUMP_BEACON_MS = 1_000L
         val SERVICE_UUID: UUID = UUID.fromString("8f3d0001-cafe-4b35-86f1-ec46ffb088b9")
         val METADATA_CHAR_UUID: UUID = UUID.fromString("8f3d0002-cafe-4b35-86f1-ec46ffb088b9")
         // Sender -> receiver: "I want to send you files" (JSON: {id, name}).
@@ -326,8 +335,55 @@ class BleAdvertiser @Inject constructor(
         }
     }
 
+    /**
+     * Tells nearby phones for a moment that this one felt a bump. Runs beside the normal
+     * advertising; a phone that can't do both only loses this hint.
+     */
+    @SuppressLint("MissingPermission")
+    @Synchronized
+    fun announceBump(deviceId: String) {
+        if (!isAdvertising) return
+        stopBumpBeacon()
+        val settings = AdvertiseSettings.Builder()
+            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+            .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
+            .setConnectable(false)
+            .build()
+        val beacon = BumpBeacon(BumpBeacon.keyFor(deviceId), ++bumpSequence)
+        val data = AdvertiseData.Builder()
+            .addServiceUuid(ParcelUuid(BumpBeacon.SERVICE_UUID))
+            .addManufacturerData(BumpBeacon.MANUFACTURER_ID, beacon.toBytes())
+            .build()
+        val callback = object : AdvertiseCallback() {
+            override fun onStartFailure(errorCode: Int) {
+                AirLinkLogger.w(TAG, "Bump beacon failed with error code: $errorCode")
+            }
+        }
+        bumpCallback = callback
+        try {
+            advertiser?.startAdvertising(settings, data, callback)
+        } catch (e: Exception) {
+            AirLinkLogger.w(TAG, "Could not announce the bump: ${e.message}")
+        }
+        handler.postDelayed(stopBump, BUMP_BEACON_MS)
+    }
+
+    @SuppressLint("MissingPermission")
+    @Synchronized
+    private fun stopBumpBeacon() {
+        handler.removeCallbacks(stopBump)
+        val callback = bumpCallback ?: return
+        bumpCallback = null
+        try {
+            advertiser?.stopAdvertising(callback)
+        } catch (e: Exception) {
+            AirLinkLogger.w(TAG, "Error stopping the bump beacon: ${e.message}")
+        }
+    }
+
     @SuppressLint("MissingPermission")
     fun stopAdvertising() {
+        stopBumpBeacon()
         try {
             advertiser?.stopAdvertising(advertiseCallback)
         } catch (e: Exception) {

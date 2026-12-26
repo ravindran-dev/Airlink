@@ -12,8 +12,11 @@ import com.android.airlink.core.bluetooth.model.latestPerDevice
 import com.android.airlink.core.logging.AirLinkLogger
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -32,6 +35,11 @@ class BleScanner @Inject constructor(
     
     private val _discoveredDevices = MutableStateFlow<List<DiscoveredBluetoothDevice>>(emptyList())
     val discoveredDevices: StateFlow<List<DiscoveredBluetoothDevice>> = _discoveredDevices.asStateFlow()
+
+    private val lastBumps = ConcurrentHashMap<String, Byte>()
+    private val _bumpedDeviceIds = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    /** IDs of discovered phones, each emitted once whenever that phone says it felt a bump. */
+    val bumpedDeviceIds: SharedFlow<String> = _bumpedDeviceIds.asSharedFlow()
 
     private val deviceCache = ConcurrentHashMap<String, DiscoveredBluetoothDevice>()
     private val retryAfter = ConcurrentHashMap<String, Long>()
@@ -77,6 +85,9 @@ class BleScanner @Inject constructor(
         val filters = listOf(
             ScanFilter.Builder()
                 .setServiceUuid(ParcelUuid(BleAdvertiser.SERVICE_UUID))
+                .build(),
+            ScanFilter.Builder()
+                .setServiceUuid(ParcelUuid(BumpBeacon.SERVICE_UUID))
                 .build()
         )
 
@@ -113,6 +124,13 @@ class BleScanner @Inject constructor(
 
     @SuppressLint("MissingPermission")
     private fun handleScanResult(result: ScanResult) {
+        // A bump beacon comes from its own address, so it must not be taken for another phone.
+        val record = result.scanRecord
+        if (record?.serviceUuids?.contains(ParcelUuid(BumpBeacon.SERVICE_UUID)) == true) {
+            BumpBeacon.parse(record.getManufacturerSpecificData(BumpBeacon.MANUFACTURER_ID))?.let(::handleBump)
+            return
+        }
+
         val device = result.device
         val address = device.address
         val rssi = result.rssi
@@ -220,6 +238,12 @@ class BleScanner @Inject constructor(
                 }
             }, RESOLVE_TIMEOUT_MS)
         }
+    }
+
+    private fun handleBump(beacon: BumpBeacon) {
+        val id = deviceCache.values.firstOrNull { BumpBeacon.keyFor(it.id) == beacon.phoneKey }?.id ?: return
+        // The same beacon is received many times.
+        if (lastBumps.put(beacon.phoneKey, beacon.sequence) != beacon.sequence) _bumpedDeviceIds.tryEmit(id)
     }
 
     private fun parseAndCacheMetadata(address: String, data: ByteArray, rssi: Int) {

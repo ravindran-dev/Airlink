@@ -63,11 +63,11 @@ import com.android.airlink.domain.model.Proximity
 import com.android.airlink.domain.model.TransferJob
 import com.android.airlink.domain.model.TransferStatus
 
-private enum class Action { SEND_NOW, FIND_AGAIN, CANCEL_TRANSFER, CLOSE, SEND_REMAINING, SEND_MORE }
+private enum class Action { SEND_NOW, CHOOSE, NONE_OF_THESE, FIND_AGAIN, CANCEL_TRANSFER, CLOSE, SEND_REMAINING, SEND_MORE }
 
 private enum class ButtonKind { PRIMARY, TONAL, OUTLINED, TEXT }
 
-private data class ScreenButton(val kind: ButtonKind, val text: String, val action: Action)
+private data class ScreenButton(val kind: ButtonKind, val text: String, val action: Action, val device: Device? = null)
 
 /** Everything the screen says and shows at one moment. */
 private data class Stage(
@@ -112,8 +112,10 @@ fun TransferProgressScreen(
         }
     }
 
-    StageLayout(stage, myName, files, job) { action ->
-        when (action) {
+    StageLayout(stage, myName, files, job) { button ->
+        when (button.action) {
+            Action.CHOOSE -> button.device?.let(viewModel::choose)
+            Action.NONE_OF_THESE -> viewModel.noneOfThese()
             Action.SEND_NOW -> viewModel.sendNow()
             Action.FIND_AGAIN -> viewModel.tryFindingAgain()
             Action.CANCEL_TRANSFER -> viewModel.cancelTransfer()
@@ -127,7 +129,8 @@ fun TransferProgressScreen(
 private val sendNowButton = ScreenButton(ButtonKind.TONAL, "Send now, without touching", Action.SEND_NOW)
 
 private fun bringTogetherStage(state: BringTogether, files: List<PickedFile>): Stage {
-    val name = state.target?.name
+    // Among several phones, the closest one changes too often to name.
+    val name = state.target?.name.takeIf { !state.isOneOfMany }
     val base = Stage(
         link = LinkState.SEARCHING,
         label = "Sending to",
@@ -137,6 +140,14 @@ private fun bringTogetherStage(state: BringTogether, files: List<PickedFile>): S
         buttons = listOf(sendNowButton, ScreenButton(ButtonKind.TEXT, "Cancel", Action.CLOSE))
     )
     return when {
+        state.choices.isNotEmpty() -> base.copy(
+            link = LinkState.CLOSER,
+            name = "Your choice",
+            headline = "Which phone?",
+            body = "More than one is close to yours.",
+            buttons = state.choices.map { ScreenButton(ButtonKind.TONAL, it.name, Action.CHOOSE, it) } +
+                ScreenButton(ButtonKind.TEXT, "None of these", Action.NONE_OF_THESE)
+        )
         state.missed -> base.copy(
             link = LinkState.NO_PHONE,
             name = "Whoever you touch",
@@ -152,8 +163,8 @@ private fun bringTogetherStage(state: BringTogether, files: List<PickedFile>): S
         state.proximity == Proximity.FURTHER_AWAY -> base.copy(
             link = LinkState.FAR,
             headline = "Move closer",
-            bodyTitle = "$name is nearby",
-            body = "Bring the phones together until they touch."
+            bodyTitle = if (name == null) "Phones are nearby" else "$name is nearby",
+            body = if (name == null) "Touch the one you want to send to." else "Bring the phones together until they touch."
         )
         else -> base.copy(
             link = LinkState.CLOSER,
@@ -271,7 +282,7 @@ private fun StageLayout(
     myName: String,
     files: List<PickedFile>,
     job: TransferJob?,
-    onAction: (Action) -> Unit
+    onAction: (ScreenButton) -> Unit
 ) {
     val colors = AirLinkTheme.colors
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.background).safeDrawingPadding()) {
@@ -416,13 +427,13 @@ private fun TransferFileRow(file: PickedFile, index: Int, job: TransferJob?) {
 }
 
 @Composable
-private fun Buttons(buttons: List<ScreenButton>, onAction: (Action) -> Unit) {
+private fun Buttons(buttons: List<ScreenButton>, onAction: (ScreenButton) -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         buttons.forEach { button ->
-            val onClick = { onAction(button.action) }
+            val onClick = { onAction(button) }
             when (button.kind) {
                 ButtonKind.PRIMARY -> PrimaryButton(button.text, onClick)
                 ButtonKind.TONAL -> TonalButton(button.text, onClick)
